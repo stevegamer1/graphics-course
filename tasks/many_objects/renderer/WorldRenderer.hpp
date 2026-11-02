@@ -80,6 +80,7 @@ private:
   bool loaded = false;
 
   BufferWithSize lights;
+  etna::GpuSharedResource<bool> lightsDirty;
   etna::GpuSharedResource<BufferWithSize> drawParamsCulledIndicesBuffer;
   BufferWithSize aabbBuffer;
 

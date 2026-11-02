@@ -37,6 +37,7 @@ WorldRenderer::WorldRenderer(const etna::GpuWorkCount& work_count)
   : oneShotCommands{etna::get_context().createOneShotCmdMgr()}
   , transferHelper(etna::BlockingTransferHelper::CreateInfo{ .stagingSize = 1024 })
   , sceneMgr{std::make_unique<SceneManager>()}
+  , lightsDirty{work_count, std::in_place_t{}, true}
   , drawParamsCulledIndicesBuffer(work_count, std::in_place_t{})
   , albedoImage(work_count, std::in_place_t{})
   , metallicRoughnessImage(work_count, std::in_place_t{})
@@ -83,6 +84,7 @@ void WorldRenderer::loadScene(std::filesystem::path path)
 
   aabbsDirty = true;
   loaded = true;
+  lightsDirty.get() = true;
 }
 
 void WorldRenderer::loadShaders()
@@ -166,15 +168,18 @@ void WorldRenderer::recalculateAABBs(vk::CommandBuffer cmd_buf) {
 }
 
 void WorldRenderer::renderShadowmaps(vk::CommandBuffer cmd_buf) {
-  std::vector<glm::mat4x4> lightsViewProjMatricesVector;
-  for (uint32_t l = 0; l < lightsVector.size(); ++l) {
-    if (lightsVector[l].castsShadows()) {
-      lightsViewProjMatricesVector.push_back(shadowMapRenderer.createViewProjMatrix(lightsVector[l]));
+  if (lightsDirty.get()) {
+    std::vector<glm::mat4x4> lightsViewProjMatricesVector;
+    for (uint32_t l = 0; l < lightsVector.size(); ++l) {
+      if (lightsVector[l].castsShadows()) {
+        lightsViewProjMatricesVector.push_back(shadowMapRenderer.createViewProjMatrix(lightsVector[l]));
+      }
     }
-  }
 
-  // TODO: this, as i understand it, kills frames in flight.
-  transferHelper.uploadBuffer(*oneShotCommands, lightsProjViewMatrices.get(), 0, std::span<const glm::mat4x4>(lightsViewProjMatricesVector));
+    // TODO: this, as i understand it, kills frames in flight.
+    transferHelper.uploadBuffer(*oneShotCommands, lightsProjViewMatrices.get(), 0, std::span<const glm::mat4x4>(lightsViewProjMatricesVector));
+    lightsDirty.get() = false;
+  }
 
   uint32_t shadowmapIndex = 0;
   for (uint32_t l = 0; l < lightsVector.size(); ++l) {
@@ -182,6 +187,8 @@ void WorldRenderer::renderShadowmaps(vk::CommandBuffer cmd_buf) {
       auto beginShadowmap = shadowmaps.get().begin() + shadowmapIndex * ShadowMapRenderer::IMAGES_IN_CASCADE;
       auto endShadowmap = beginShadowmap + ShadowMapRenderer::IMAGES_IN_CASCADE;
 
+      // TODO: culled objects should cast shadows too.
+      // Or maybe culling should be done for each light and for camera.
       shadowMapRenderer.run(
         cmd_buf,
         lightsVector[l],
@@ -223,6 +230,7 @@ void WorldRenderer::recreateAndUploadBuffersIfNecessary() {
     uint32_t currentCount = uint32_t(lights.size / sizeof(GBufferLightResolver::Light));
     if (currentCount < desiredLightsCount) {
       recreateLights(desiredLightsCount);
+      lightsDirty.get() = true;
     } 
   }
 

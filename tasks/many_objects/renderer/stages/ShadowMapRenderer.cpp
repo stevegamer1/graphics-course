@@ -72,8 +72,8 @@ glm::mat4x4 ShadowMapRenderer::createViewProjMatrix(
   const GBufferLightResolver::Light& light
 ) {
   ETNA_VERIFYF(light.getType() == GBufferLightResolver::Light::LightType::Directional, "Sorry, no shadows for non-directional lights");
-  glm::mat4x4 viewMatrix = glm::lookAtLH(glm::vec3(light.posAndIntensity), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-  glm::mat4x4 projMatrix = glm::orthoLH_ZO(-3.0f, 3.0f, -3.0f, 3.0f, -10.0f, 10.0f);
+  glm::mat4x4 viewMatrix = glm::lookAtRH(glm::vec3(light.posAndIntensity), glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+  glm::mat4x4 projMatrix = glm::orthoRH_ZO(-3.0f, 3.0f, -3.0f, 3.0f, -10.0f, 10.0f);
 
   return projMatrix * viewMatrix;
 }
