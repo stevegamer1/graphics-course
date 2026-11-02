@@ -68,7 +68,7 @@ void SceneUploader::updateScene(const SceneManager& scene_manager) {
     
                     // add matrices
                     for (uint32_t i = 0; i < relemInstances[relemIndex].size(); ++i) {
-                        instanceMatricesVector.push_back(sceneInstanceMatrices[i]);
+                        instanceMatricesVector.push_back(sceneInstanceMatrices[static_cast<std::size_t>(relemInstances[relemIndex][i])]);
                         instancesToCommandsMapCPU.push_back(static_cast<uint32_t>(indirectCommandsVector.size() - 1));
                     }
     

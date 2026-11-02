@@ -115,7 +115,7 @@ SceneManager::ProcessedMaterials SceneManager::processMaterials(const tinygltf::
     verticalNormalsImageData
   );
 
-  result.materials.reserve(model.materials.size());
+  result.materials.reserve(model.materials.size() + 1);
 
   for (const tinygltf::Material& material : model.materials) {
     std::int32_t baseTexIndex = material.pbrMetallicRoughness.baseColorTexture.index;
@@ -149,6 +149,19 @@ SceneManager::ProcessedMaterials SceneManager::processMaterials(const tinygltf::
       }
     });
   }
+
+  result.materials.push_back(Material{
+    .textures = {
+      blankColorTexture,
+      blankColorTexture,
+      blankNormalsTexture
+    },
+    .texturesScalarMultipliers = {
+      glm::vec3(1.0f),
+      glm::vec3(1.0f, 1.0f, 0.0f),
+      glm::vec3(1.0f)
+    }
+  });
 
   return result;
 }
@@ -338,7 +351,7 @@ SceneManager::ProcessedMeshes SceneManager::processMeshes(const tinygltf::Model&
         .vertexOffset = static_cast<std::uint32_t>(result.vertices.size()),
         .indexOffset = static_cast<std::uint32_t>(result.indices.size()),
         .indexCount = static_cast<std::uint32_t>(accessors[0]->count),
-        .material = MaterialID{static_cast<uint32_t>(prim.material)}
+        .material = MaterialID{prim.material != -1 ? static_cast<uint32_t>(prim.material) : static_cast<uint32_t>(materials.size() - 1)}
       });
 
       const std::size_t vertexCount = accessors[1]->count;
