@@ -25,6 +25,8 @@
 #include <glm/fwd.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/matrix.hpp>
+#include <memory>
+#include <tracy/Tracy.hpp>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan_core.h>
@@ -37,15 +39,19 @@ WorldRenderer::WorldRenderer(const etna::GpuWorkCount& work_count)
   : oneShotCommands{etna::get_context().createOneShotCmdMgr()}
   , transferHelper(etna::BlockingTransferHelper::CreateInfo{ .stagingSize = 1024 })
   , sceneMgr{std::make_unique<SceneManager>()}
-  , lightsDirty{work_count, std::in_place_t{}, true}
   , drawParamsCulledIndicesBuffer(work_count, std::in_place_t{})
+  , drawParamsCulledIndicesBufferForShadowmaps(work_count, std::in_place_t{})
+  , shadowmapsIndirectCommands(work_count, std::in_place_t{})
   , albedoImage(work_count, std::in_place_t{})
   , metallicRoughnessImage(work_count, std::in_place_t{})
   , normalsImage(work_count, std::in_place_t{})
   , depthImage(work_count, std::in_place_t{})
   , shadowmaps(work_count, std::in_place_t{})
   , lightsProjViewMatrices(work_count, std::in_place_t{})
+  , shadowMapsIndices()
+  , sceneUploader(work_count)
   , gbufferDrawer()
+  , lightGBufferResolver(work_count)
 {
 }
 
@@ -62,8 +68,11 @@ void WorldRenderer::loadScene(std::filesystem::path path)
   recreateAndUploadBuffersIfNecessary();
   gbufferDrawer.updateTexturesDescriptorSet(sceneMgr->getImages());
 
+  std::vector<std::uint32_t> shadowmapsIndicesVector;
   uint32_t shadowLightsCount = 0;
   for (uint32_t l = 0; l < lightsVector.size(); ++l) {
+    shadowmapsIndicesVector.push_back(shadowLightsCount * ShadowMapRenderer::IMAGES_IN_CASCADE);
+
     if (lightsVector[l].castsShadows()) {
       ++shadowLightsCount;
     }
@@ -71,20 +80,39 @@ void WorldRenderer::loadScene(std::filesystem::path path)
   shadowmaps.iterate([this, shadowLightsCount](std::vector<etna::Image>& cascades) {
     cascades = shadowMapRenderer.createCascades(shadowLightsCount);
   });
-  lightGBufferResolver.createShadowmapsDescriptorSet(shadowmaps.get());
+  lightGBufferResolver.createShadowmapsDescriptorSet(shadowmaps);
 
+  shadowmapsIndirectCommands.iterate([this, shadowLightsCount](std::vector<BufferWithSize>& commands){
+    commands = shadowMapRenderer.createIndirectCommands(shadowLightsCount, sceneUploader.getIndirectCommandsVector());
+  });
+
+  drawParamsCulledIndicesBufferForShadowmaps.iterate([this, shadowLightsCount](std::vector<BufferWithSize>& indices){
+    const size_t instancesCount = sceneUploader.getInstancesToCommandsVector().size();
+    indices = shadowMapRenderer.createDrawParamsIndices(shadowLightsCount, instancesCount);
+  });
+
+  // There won't be too many lights so making it host-visible isn't that bad.
   lightsProjViewMatrices.iterate([shadowLightsCount](etna::Buffer& matrices){
     matrices = etna::get_context().createBuffer(etna::Buffer::CreateInfo{
-      .size = std::max(sizeof(glm::mat4x4) * shadowLightsCount, size_t{1}),
+      .size = std::max(sizeof(glm::mat4x4) * shadowLightsCount * ShadowMapRenderer::IMAGES_IN_CASCADE, size_t{1}),
       .bufferUsage = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
-      .memoryUsage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+      .memoryUsage = VMA_MEMORY_USAGE_AUTO,
+      .allocationCreate =
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
       .name = "Lights view-projection matrices"
     });
   });
 
+  shadowMapsIndices = std::make_unique<etna::Buffer>(etna::get_context().createBuffer(etna::Buffer::CreateInfo{
+    .size = std::max(sizeof(std::uint32_t) * shadowmapsIndicesVector.size(), size_t{1}),
+    .bufferUsage = vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
+    .memoryUsage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+    .name = "Shadowmap index for each light"
+  }));
+  transferHelper.uploadBuffer(*oneShotCommands, *shadowMapsIndices, 0, std::span<const std::uint32_t>(shadowmapsIndicesVector));
+
   aabbsDirty = true;
   loaded = true;
-  lightsDirty.get() = true;
 }
 
 void WorldRenderer::loadShaders()
@@ -167,39 +195,99 @@ void WorldRenderer::recalculateAABBs(vk::CommandBuffer cmd_buf) {
     uint32_t(sceneMgr->getRenderElements().size()));
 }
 
+// matrix is forward transformation matrix.
+glm::vec4 transform_plane(glm::vec4 plane, glm::mat4 matrix) {
+  glm::vec4 resultXYZ4 = glm::normalize(matrix * glm::vec4(plane.x, plane.y, plane.z, 0.0f));
+
+  glm::vec4 pointOnPlane(glm::vec3(plane) * plane.w, 1.0f);
+  float resultW = glm::dot(matrix * pointOnPlane, resultXYZ4);
+
+  return glm::vec4(resultXYZ4.x, resultXYZ4.y, resultXYZ4.z, resultW);
+}
+
 void WorldRenderer::renderShadowmaps(vk::CommandBuffer cmd_buf) {
-  if (lightsDirty.get()) {
-    std::vector<glm::mat4x4> lightsViewProjMatricesVector;
-    for (uint32_t l = 0; l < lightsVector.size(); ++l) {
-      if (lightsVector[l].castsShadows()) {
-        lightsViewProjMatricesVector.push_back(shadowMapRenderer.createViewProjMatrix(lightsVector[l]));
+  ZoneScoped;
+
+  std::vector<glm::mat4x4> lightsViewProjMatricesVector;
+  std::vector<uint32_t> lightsShadowmapIndicesVector;
+  glm::mat4x4 cameraInverseVP = glm::inverse(worldViewProj);
+  std::array<std::array<glm::vec4, 8>, ShadowMapRenderer::IMAGES_IN_CASCADE> cameraSubfrustumCorners;
+
+  for (std::uint32_t i = 0; i < ShadowMapRenderer::IMAGES_IN_CASCADE; i++) {
+    ShadowMapRenderer::DepthThresholdsPair depths = ShadowMapRenderer::getDepthThresholds(i, cameraCopy.zNear, cameraCopy.zFar);
+    glm::vec4 minPointNDC(-1.0f, -1.0f, depths.minShadowMapDepth, 1.0f);
+    glm::vec4 maxPointNDC(1.0f, 1.0f, depths.maxShadowMapDepth, 1.0f);
+    for (int x = 0; x < 2; ++x) {
+      for (int y = 0; y < 2; ++y) {
+        for (int z = 0; z < 2; ++z) {
+          glm::vec4 point = cameraInverseVP * 
+            glm::mix(minPointNDC, maxPointNDC, glm::vec4(x, y, z, 1.0f));
+          point /= point.w;
+          cameraSubfrustumCorners[i][x * 4 + y * 2 + z] = point;
+
+          #ifndef NDEBUG
+          glm::vec4 cornerInCamSpace = worldViewProj * cameraSubfrustumCorners[i][x * 4 + y * 2 + z];
+          cornerInCamSpace /= cornerInCamSpace.w;
+          assert(glm::distance(glm::mix(minPointNDC, maxPointNDC, glm::vec4(x, y, z, 1.0f)), cornerInCamSpace) < 0.05f);
+          #endif
+        }
       }
     }
-
-    // TODO: this, as i understand it, kills frames in flight.
-    transferHelper.uploadBuffer(*oneShotCommands, lightsProjViewMatrices.get(), 0, std::span<const glm::mat4x4>(lightsViewProjMatricesVector));
-    lightsDirty.get() = false;
   }
 
-  uint32_t shadowmapIndex = 0;
   for (uint32_t l = 0; l < lightsVector.size(); ++l) {
     if (lightsVector[l].castsShadows()) {
-      auto beginShadowmap = shadowmaps.get().begin() + shadowmapIndex * ShadowMapRenderer::IMAGES_IN_CASCADE;
-      auto endShadowmap = beginShadowmap + ShadowMapRenderer::IMAGES_IN_CASCADE;
+      for (std::uint32_t i = 0; i < ShadowMapRenderer::IMAGES_IN_CASCADE; i++) {
+        lightsViewProjMatricesVector.push_back(shadowMapRenderer.createViewProjMatrix(lightsVector[l], cameraSubfrustumCorners[i]));
+      }
+    }
+    lightsShadowmapIndicesVector.push_back(std::uint32_t(lightsViewProjMatricesVector.size() - 1));
+  }
 
-      // TODO: culled objects should cast shadows too.
-      // Or maybe culling should be done for each light and for camera.
-      shadowMapRenderer.run(
-        cmd_buf,
-        lightsVector[l],
-        std::span<etna::Image, ShadowMapRenderer::IMAGES_IN_CASCADE>(beginShadowmap, endShadowmap),
-        sceneMgr->getVertexBuffer(),
-        sceneMgr->getIndexBuffer(),
-        sceneUploader.getMatricesBuffer().buffer,
-        sceneUploader.getIndirectCommandsBuffer().buffer.get(),
-        sceneUploader.getPipelines().at(PipelineType::PBR).commandCount
-      );
-      ++shadowmapIndex;
+  std::memcpy(lightsProjViewMatrices.get().data(), lightsViewProjMatricesVector.data(), lightsViewProjMatricesVector.size() * sizeof(glm::mat4x4));
+
+  uint32_t cascadeIndex = 0;
+  for (uint32_t l = 0; l < lightsVector.size(); ++l) {
+    if (lightsVector[l].castsShadows()) {
+      for (uint32_t i = 0; i < ShadowMapRenderer::IMAGES_IN_CASCADE; ++i) {
+        uint32_t shadowmapIndex = cascadeIndex * ShadowMapRenderer::IMAGES_IN_CASCADE + i;
+        glm::mat4 invVP = glm::inverse(lightsViewProjMatricesVector[shadowmapIndex]);
+        
+        CullingManager::Frustum lightFrustum{
+          transform_plane(glm::vec4(0.0f, 0.0f, 1.0f, 0.0f), invVP),
+          transform_plane(glm::vec4(0.0f, 0.0f, -1.0f, -1.0f), invVP),
+          transform_plane(glm::vec4(1.0f, 0.0f, 0.0f, -1.0f), invVP),
+          transform_plane(glm::vec4(-1.0f, 0.0f, 0.0f, -1.0f), invVP),
+          transform_plane(glm::vec4(0.0f, -1.0f, 0.0f, -1.0f), invVP),
+          transform_plane(glm::vec4(0.0f, 1.0f, 0.0f, -1.0f), invVP)
+        };
+
+        culler.run(
+          cmd_buf,
+          sceneUploader.getMatricesBuffer().buffer, 
+          aabbBuffer.buffer, 
+          shadowmapsIndirectCommands.get()[shadowmapIndex].buffer,
+          drawParamsCulledIndicesBufferForShadowmaps.get()[shadowmapIndex].buffer,
+          sceneUploader.getInstancesToCommandsBuffer().buffer,
+          uint32_t(sceneMgr->getInstanceMeshes().size()), 
+          lightFrustum
+        );
+
+        shadowMapRenderer.run(
+          cmd_buf,
+          shadowmapIndex,
+          lightsProjViewMatrices.get(),
+          shadowmaps.get()[shadowmapIndex],
+          sceneMgr->getVertexBuffer(),
+          sceneMgr->getIndexBuffer(),
+          sceneUploader.getMatricesBuffer().buffer,
+          drawParamsCulledIndicesBufferForShadowmaps.get()[shadowmapIndex].buffer,
+          shadowmapsIndirectCommands.get()[shadowmapIndex].buffer.get(),
+          sceneUploader.getPipelines().at(PipelineType::PBR).commandCount
+        );
+      }
+
+      ++cascadeIndex;
     }
   }
 }
@@ -230,8 +318,7 @@ void WorldRenderer::recreateAndUploadBuffersIfNecessary() {
     uint32_t currentCount = uint32_t(lights.size / sizeof(GBufferLightResolver::Light));
     if (currentCount < desiredLightsCount) {
       recreateLights(desiredLightsCount);
-      lightsDirty.get() = true;
-    } 
+    }
   }
 
   if (albedoImageResolution != resolution) {
@@ -305,18 +392,10 @@ void WorldRenderer::recreateAndUploadBuffersIfNecessary() {
     std::span<const Light>(lightsVector));
 }
 
-// matrix is forward transformation matrix.
-glm::vec4 transform_plane(glm::vec4 plane, glm::mat4 matrix) {
-  glm::vec4 resultXYZ4 = glm::normalize(matrix * glm::vec4(plane.x, plane.y, plane.z, 0.0f));
-
-  glm::vec4 pointOnPlane(glm::vec3(plane) * plane.w, 1.0f);
-  float resultW = glm::dot(matrix * pointOnPlane, resultXYZ4);
-
-  return glm::vec4(resultXYZ4.x, resultXYZ4.y, resultXYZ4.z, resultW);
-}
-
 
 void WorldRenderer::cullMeshes(vk::CommandBuffer cmd_buf, const Camera& camera) {
+  ZoneScoped;
+
   CullingManager::Frustum frustum = CullingManager::getFrustum(camera.fov, camera.zNear, camera.zFar, float(resolution.x) / resolution.y);
 
   glm::mat4x4 invView = cameraCopy.viewItm();
@@ -338,6 +417,8 @@ void WorldRenderer::cullMeshes(vk::CommandBuffer cmd_buf, const Camera& camera) 
 
 void WorldRenderer::clearAttachments(vk::CommandBuffer cmd_buf)
 {
+  ZoneScoped;
+
   vk::ImageLayout layout = vk::ImageLayout::eTransferDstOptimal;
 
   etna::set_state(
@@ -426,6 +507,8 @@ void WorldRenderer::clearAttachments(vk::CommandBuffer cmd_buf)
 void WorldRenderer::generateGBuffer(
   vk::CommandBuffer cmd_buf, uint32_t first_command, uint32_t command_count, const glm::mat4x4& glob_tm)
 {
+  ZoneScoped;
+
   if (!sceneMgr->getVertexBuffer())
     return;
 
@@ -463,6 +546,8 @@ void WorldRenderer::generateGBuffer(
 void WorldRenderer::resolveGBufferWithLights(
   vk::CommandBuffer cmd_buf, const glm::mat4x4& glob_tm, vk::Image target_image, vk::ImageView target_image_view)
 {
+  ZoneScoped;
+
   if (!sceneMgr->getVertexBuffer())
     return;
 
@@ -471,6 +556,7 @@ void WorldRenderer::resolveGBufferWithLights(
   lightGBufferResolver.run(cmd_buf,
     lights.buffer,
     lightsProjViewMatrices.get(),
+    *shadowMapsIndices,
     uint32_t(lightsVector.size()),
     shadowmaps.get(),
     albedoImage.get(),
@@ -483,7 +569,8 @@ void WorldRenderer::resolveGBufferWithLights(
     resolution,
     glob_tm,
     cameraCopy.position,
-    cameraCopy.zNear
+    cameraCopy.zNear,
+    cameraCopy.zFar
   );
 }
 

@@ -1,4 +1,5 @@
 #include "GBufferLightResolver.hpp"
+#include "../IterateTogether.hpp"
 #include <cstdint>
 #include <glm/ext/scalar_constants.hpp>
 #include <glm/fwd.hpp>
@@ -7,14 +8,17 @@
 #include "etna/DescriptorSet.hpp"
 #include "etna/Etna.hpp"
 #include "etna/GlobalContext.hpp"
+#include "etna/GpuWorkCount.hpp"
 #include "etna/Image.hpp"
 #include "etna/PipelineManager.hpp"
 #include "etna/RenderTargetStates.hpp"
 
 
-GBufferLightResolver::GBufferLightResolver()
+GBufferLightResolver::GBufferLightResolver(const etna::GpuWorkCount& work_count)
   : oneShotCommands{etna::get_context().createOneShotCmdMgr()}
-  , transferHelper(etna::BlockingTransferHelper::CreateInfo{ .stagingSize = SPHERE_ROWS * SPHERE_COLUMNS * sizeof(glm::vec4) }) {
+  , transferHelper(etna::BlockingTransferHelper::CreateInfo{ .stagingSize = SPHERE_ROWS * SPHERE_COLUMNS * sizeof(glm::vec4) })
+  , shadowmapSet{work_count, std::in_place_t{}}
+{
   sphereVertices.resize(SPHERE_ROWS * SPHERE_COLUMNS);
 
   float pi = glm::pi<float>();
@@ -164,18 +168,16 @@ void GBufferLightResolver::createPipeline(
     });
 }
 
-void GBufferLightResolver::createShadowmapsDescriptorSet(std::span<etna::Image> lights_shadowmaps) {
+void GBufferLightResolver::createShadowmapsDescriptorSet(etna::GpuSharedResource<std::vector<etna::Image>>& lights_shadowmaps) {
   auto programInfo = etna::get_shader_program(PROGRAM_NAME);
 
-  std::vector<etna::Binding> shadowMapBindings;
-  for (uint32_t i = 0; i < lights_shadowmaps.size(); ++i) {
-    shadowMapBindings.push_back(etna::Binding{0, lights_shadowmaps[i].genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal), i});
-  }
-
-  shadowmapSet = etna::create_persistent_descriptor_set(
-    programInfo.getDescriptorLayoutId(1),
-    shadowMapBindings
-  );
+  iterate_together(lights_shadowmaps, shadowmapSet, [&programInfo, this](std::vector<etna::Image>& shadowmaps, etna::PersistentDescriptorSet& set){
+    std::vector<etna::Binding> shadowMapBindings;
+    for (uint32_t i = 0; i < shadowmaps.size(); ++i) {
+      shadowMapBindings.push_back(etna::Binding{0, shadowmaps[i].genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal), i});
+    }
+    set = etna::create_persistent_descriptor_set(programInfo.getDescriptorLayoutId(1), shadowMapBindings);
+  });
 }
 
 void GBufferLightResolver::run(
@@ -183,6 +185,7 @@ void GBufferLightResolver::run(
 
     etna::Buffer& lights,
     const etna::Buffer& shadow_lights_viewproj_matrices,
+    const etna::Buffer& shadowmap_indices,
     uint32_t lights_count,
     std::span<etna::Image> lights_shadowmaps,
 
@@ -196,7 +199,8 @@ void GBufferLightResolver::run(
     glm::uvec2 resolution,
     glm::mat4 proj_view,
     glm::vec3 cam_pos,
-    float cam_near
+    float cam_near,
+    float cam_far
   )
 {
   vk::PipelineStageFlags2 graphicsPipelineStage =
@@ -209,6 +213,7 @@ void GBufferLightResolver::run(
       vk::AccessFlagBits2::eIndirectCommandRead;
   etna::set_state(cmd_buf, lights.get(), graphicsPipelineStage, graphicsAccess);
   etna::set_state(cmd_buf, shadow_lights_viewproj_matrices.get(), graphicsPipelineStage, graphicsAccess);
+  etna::set_state(cmd_buf, shadowmap_indices.get(), graphicsPipelineStage, graphicsAccess);
 
   etna::set_state(
     cmd_buf,
@@ -286,17 +291,19 @@ void GBufferLightResolver::run(
           etna::Binding{3, normals_image.genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
           etna::Binding{4, depth_image.genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
           etna::Binding{5, shadow_lights_viewproj_matrices.genBinding()},
+          etna::Binding{6, shadowmap_indices.genBinding()},
         });
 
       cmd_buf.bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, pipeline.getVkPipelineLayout(), 0, {set.getVkSet(), shadowmapSet.getVkSet()}, {});
+        vk::PipelineBindPoint::eGraphics, pipeline.getVkPipelineLayout(), 0, {set.getVkSet(), shadowmapSet.get().getVkSet()}, {});
     }
 
     PushConstants pushConst{
       .projView = proj_view,
       .wCamPos = glm::vec4(cam_pos, 1.0f),
       .resolution = resolution,
-      .camNear = cam_near
+      .camNear = cam_near,
+      .camFar = cam_far
     };
     cmd_buf.pushConstants<PushConstants>(
       pipeline.getVkPipelineLayout(), vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 0, {pushConst});

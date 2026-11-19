@@ -56,7 +56,8 @@ public:
     glm::uvec2 resolution,
     uint32_t first_relem,
     uint32_t relems_count,
-    glm::mat4 proj_view);
+    glm::mat4 proj_view
+  );
 
 private:
   struct PushConstants

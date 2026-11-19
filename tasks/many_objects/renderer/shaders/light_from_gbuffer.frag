@@ -3,6 +3,9 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 
+#include "csm_thresholds.h"
+
+// #define DEBUG_SHOW_CASCADE_COLOR  // Uncomment to see cascade levels colored differently.
 
 layout(location = 0) out vec4 out_color;
 
@@ -12,6 +15,7 @@ layout(push_constant) uniform params_t
   vec4 wCamPos;
   uvec2 resolution;
   float camNear;
+  float camFar;
 } params;
 
 const uint LIGHT_TYPE_POINT = 0;
@@ -45,10 +49,10 @@ layout(binding = 4) uniform sampler2D gBufferDepth;
 layout(binding = 5) readonly buffer MLightViewProj {
   mat4 mats[];
 } mLightViewProj;
+layout(binding = 6) readonly buffer ShadowMapIndices {
+  int firstMapIndex[];
+} shadowMapIndices;
 
-// In the future, I imagine each light having uint firstShadowMap and shadowMapCount, and they are allocated in this bindless array of textures.
-// Currently it's actually just one cascaded shadow map.
-// Actually, currently it's actually not cascaded yet.
 layout(set = 1, binding = 0) uniform sampler2D shadowMap[];
 
 const uint FLAG_ZSIGN = (uint(1) << 0);
@@ -131,18 +135,36 @@ vec3 getReflectedLightPBR(
   return pow ( ( diff * mix ( baseColor, vec3(0.0), metalness) + spec ) * lightColorWithIntensity, vec3 ( 1.0 / gamma ) );
 }
 
-uint getShadowMapCascadeIndex(float wCamFragDist, float camNear) {
-  // offsetForThisParticularLight + 
-  // return min(uint(floor(log2(wCamFragDist / camNear))), MAX_IMAGE_IN_CASCADE);
-  return 0;
+// Returns -1 if the fragment is outside even the biggest frustum.
+int getShadowmapIndex(float depth, float camNear, float camFar) {
+  float planeDist = camNear * camFar / mix(camFar, camNear, depth);
+
+  if (planeDist > shadowMapDistanceThresholds[IMAGES_IN_CASCADE - 1]) {
+    return -1;  // Farther than the farthest shaded fragments.
+  }
+
+  for (int i = 0; i < IMAGES_IN_CASCADE - 1; ++i) {
+    if (planeDist <= shadowMapDistanceThresholds[i]) {
+      return shadowMapIndices.firstMapIndex[vOut.instanceIndex] + i;  // We have found the layer!
+    }
+  }
+
+  return shadowMapIndices.firstMapIndex[vOut.instanceIndex] + int(IMAGES_IN_CASCADE) - 1;
 }
 
-bool isFragmentInShadow(vec3 wFragPos, float wCamFragDist, float camNear) {
-  uint shadowMapIndex = getShadowMapCascadeIndex(wCamFragDist, camNear);
+bool isFragmentInShadow(vec3 wFragPos, float depth, float camNear, float camFar) {
+  int shadowMapIndex = getShadowmapIndex(depth, camNear, camFar);
+  if (shadowMapIndex < 0) {
+    return false;
+  }
+  uint lightMatrixIndex = shadowMapIndex;
 
-  vec3 lFragPos = (mLightViewProj.mats[shadowMapIndex] * vec4(wFragPos, 1.0f)).xyz;
+  vec4 lFragPos = mLightViewProj.mats[lightMatrixIndex] * vec4(wFragPos, 1.0f);
+  lFragPos /= lFragPos.w;
   vec2 lFragUV = lFragPos.xy * 0.5f + vec2(0.5f);
-  return texture(shadowMap[shadowMapIndex], lFragUV).r < lFragPos.z;
+  bool inBounds = lFragUV.x >= 0.0f && lFragUV.x <= 1.0f
+                && lFragUV.y >= 0.0f && lFragUV.y <= 1.0f;
+  return inBounds && (texture(shadowMap[shadowMapIndex], lFragUV).r < lFragPos.z);
 }
 
 void main()
@@ -155,24 +177,22 @@ void main()
   const float depth = texture(gBufferDepth, uv).r;
 
   mat4 mInvProjView = inverse(params.mProjView);
-  vec4 lookVectorStart = mInvProjView * vec4(uv.xy * 2.0f - vec2(1.0f), 0.0f, 1.0f);
   vec4 lookVectorEnd = mInvProjView * vec4(uv.xy * 2.0f - vec2(1.0f), depth, 1.0f);
-  lookVectorStart /= lookVectorStart.w;
   lookVectorEnd /= lookVectorEnd.w;
-  vec3 lookVector = lookVectorEnd.xyz - lookVectorStart.xyz;
   vec3 wCamPos = params.wCamPos.xyz;
+  vec3 lookVector = lookVectorEnd.xyz - wCamPos.xyz;
 
   const vec3 lightColor = lights.values[vOut.instanceIndex].color;
   const uint lightType = lights.values[vOut.instanceIndex].padding23_castsShadows1_type8 & LIGHT_TYPE_MASK;
   const bool castsShadows = (lights.values[vOut.instanceIndex].padding23_castsShadows1_type8 & LIGHT_CASTS_SHADOW_MASK) != 0;
-  const vec3 wFragPos = wCamPos + lookVector;
+  const vec3 wFragPos = lookVectorEnd.xyz;
 
   const vec3 wLightPos = lights.values[vOut.instanceIndex].center;
   const float lightIntensity = lights.values[vOut.instanceIndex].intensity;
 
   vec3 reflectedLight;
 
-  if (castsShadows && isFragmentInShadow(wFragPos, length(lookVector), params.camNear)) {
+  if (castsShadows && isFragmentInShadow(wFragPos, depth, params.camNear, params.camFar)) {
     reflectedLight = vec3(0);
   } else if (lightType == LIGHT_TYPE_POINT) {
     const vec3 lightVector = wLightPos - wFragPos;
@@ -209,6 +229,14 @@ void main()
   } else if (lightType == LIGHT_TYPE_AMBIENT) {
     reflectedLight = albedo * lightIntensity * lightColor;
   }
+
+  #ifdef DEBUG_SHOW_CASCADE_COLOR
+  if (castsShadows) {
+    int index = getShadowmapIndex(depth, params.camNear, params.camFar);
+    // Up to 8 colors.
+    reflectedLight += 0.2f * vec3((index >> 0) & 1, (index >> 1) & 1, (index >> 2) & 1);
+  }
+  #endif
 
   out_color.rgb = reflectedLight;
   out_color.a = 1.0f;

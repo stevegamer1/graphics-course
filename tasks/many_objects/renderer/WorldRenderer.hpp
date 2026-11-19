@@ -66,7 +66,7 @@ private:
   };
 
   void recreateDrawParamsBuffers(uint32_t count);
-  void recreateIndirectCommandsBuffer(uint32_t count);
+  void recreateIndirectCommandsBuffers(uint32_t count);
   void recreateAABBBuffer(uint32_t count);
   void recreateLights(uint32_t count);
 
@@ -80,8 +80,9 @@ private:
   bool loaded = false;
 
   BufferWithSize lights;
-  etna::GpuSharedResource<bool> lightsDirty;
   etna::GpuSharedResource<BufferWithSize> drawParamsCulledIndicesBuffer;
+  etna::GpuSharedResource<std::vector<BufferWithSize>> drawParamsCulledIndicesBufferForShadowmaps;
+  etna::GpuSharedResource<std::vector<BufferWithSize>> shadowmapsIndirectCommands;
   BufferWithSize aabbBuffer;
 
   etna::GpuSharedResource<etna::Image> albedoImage;
@@ -99,10 +100,10 @@ private:
 
   glm::mat4x4 worldViewProj;
   Camera cameraCopy;
-  glm::mat4x4 lightMatrix;
 
   etna::GpuSharedResource<std::vector<etna::Image>> shadowmaps;
   etna::GpuSharedResource<etna::Buffer> lightsProjViewMatrices;
+  std::unique_ptr<etna::Buffer>  shadowMapsIndices;
 
   SceneUploader sceneUploader;
   CullingManager culler;

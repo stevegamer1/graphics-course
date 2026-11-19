@@ -13,6 +13,9 @@ add_executable(many_objects_renderer
   stages/ShadowMapRenderer.cpp
 )
 
+target_include_directories(many_objects_renderer PUBLIC shader_cpp_shared)
+target_shader_include_directories(many_objects_renderer PUBLIC shader_cpp_shared)
+
 target_link_libraries(many_objects_renderer
   PRIVATE glfw etna glm::glm wsi gui scene render_utils)
 

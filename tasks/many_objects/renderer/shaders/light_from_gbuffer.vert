@@ -13,6 +13,7 @@ layout(push_constant) uniform params_t
   vec4 wCamPos;
   uvec2 resolution;
   float camNear;
+  float camFar;
 } params;
 
 const uint LIGHT_TYPE_POINT = 0;
@@ -55,17 +56,20 @@ float pointLightRadius(float intensity) {
 void main(void)
 {
   const uint lightType = lights.values[gl_InstanceIndex].padding23_castsShadows1_type8 & LIGHT_TYPE_MASK;
-  vec3 center;
-  float radius;
+  
   if (lightType == LIGHT_TYPE_POINT) {
+    vec3 center;
+    float radius;
+
     center = lights.values[gl_InstanceIndex].center;
     radius = pointLightRadius(lights.values[gl_InstanceIndex].intensity);
+    
+    gl_Position = params.mProjView * vec4(vPos.xyz * radius + center, 1.0f);
   } else if (lightType == LIGHT_TYPE_DIRECTIONAL || lightType == LIGHT_TYPE_AMBIENT) {
-    center = params.wCamPos.xyz;
-    radius = 99.0f;
+    // Stretch the sphere so that it becomes a quad.
+    gl_Position = vec4(max(vec2(-1.0f), min(vec2(1.0f), vPos.xy * 2.0f)), 0.5f, 1.0f);
   }
 
   vOut.instanceIndex = gl_InstanceIndex;
 
-  gl_Position = params.mProjView * vec4(vPos.xyz * radius + center, 1.0f);
 }

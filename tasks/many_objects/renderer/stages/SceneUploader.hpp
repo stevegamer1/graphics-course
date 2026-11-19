@@ -1,6 +1,7 @@
 #pragma once
 #include "BufferWithSize.hpp"
 #include "etna/BlockingTransferHelper.hpp"
+#include "etna/GpuSharedResource.hpp"
 #include "etna/OneShotCmdMgr.hpp"
 #include "scene/SceneManager.hpp"
 #include <cstdint>
@@ -14,7 +15,7 @@ enum class RelemID : std::uint32_t { Invalid = ~std::uint32_t{0} };
 
 class SceneUploader {
 public:
-    SceneUploader();
+    explicit SceneUploader(const etna::GpuWorkCount& work_count);
 
     void updateScene(const SceneManager& scene_manager);
     
@@ -37,14 +38,24 @@ public:
     const BufferWithSize& getMaterialsBuffer() const;
     const BufferWithSize& getMatricesBuffer() const;
 
+    const std::vector<uint32_t>& getInstancesToCommandsVector() const;
+    const std::vector<vk::DrawIndexedIndirectCommand>& getIndirectCommandsVector() const;
+    const std::vector<MaterialInfo>& getMaterialsVector() const;
+    const std::vector<glm::mat4x4>& getMatricesVector() const;
+
 private:
     std::unique_ptr<etna::OneShotCmdMgr> oneShotCmdMgr;
     etna::BlockingTransferHelper transferHelper;
 
     std::unordered_map<PipelineType, PipelineInfo> pipelines;
 
+    std::vector<vk::DrawIndexedIndirectCommand> indirectCommandsVector;
+    std::vector<MaterialInfo> materialsVector;
+    std::vector<glm::mat4x4> instanceMatricesVector;
+    std::vector<uint32_t> instancesToCommandsMapCPU;
+
     BufferWithSize instancesToCommandsMap;
-    BufferWithSize indirectCommands;
+    etna::GpuSharedResource<BufferWithSize> indirectCommands;
     BufferWithSize materials;
     BufferWithSize matrices;
 };

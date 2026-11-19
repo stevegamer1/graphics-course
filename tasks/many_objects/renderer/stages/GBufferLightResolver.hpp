@@ -2,6 +2,7 @@
 #include "BufferWithSize.hpp"
 #include "etna/BlockingTransferHelper.hpp"
 #include "etna/DescriptorSet.hpp"
+#include "etna/GpuSharedResource.hpp"
 #include "etna/GraphicsPipeline.hpp"
 #include <cstdint>
 #include <etna/Sampler.hpp>
@@ -18,7 +19,7 @@
 class GBufferLightResolver
 {
 public:
-  GBufferLightResolver();
+  explicit GBufferLightResolver(const etna::GpuWorkCount& work_count);
 
   GBufferLightResolver(const GBufferLightResolver&) = delete;
   GBufferLightResolver(GBufferLightResolver&&) = delete;
@@ -50,7 +51,7 @@ public:
   void createPipeline(
     vk::Format output_color_format);
 
-  void createShadowmapsDescriptorSet(std::span<etna::Image> lights_shadowmaps);
+  void createShadowmapsDescriptorSet(etna::GpuSharedResource<std::vector<etna::Image>>& lights_shadowmaps);
 
   void allocateAndFillResources();
 
@@ -59,6 +60,7 @@ public:
 
     etna::Buffer& lights,
     const etna::Buffer& shadow_lights_viewproj_matrices,
+    const etna::Buffer& shadowmap_indices,
     uint32_t lights_count,
     std::span<etna::Image> lights_shadowmaps,
 
@@ -72,14 +74,15 @@ public:
     glm::uvec2 resolution,
     glm::mat4 proj_view,
     glm::vec3 cam_pos,
-    float cam_near
+    float cam_near,
+    float cam_far
   );
 
 private:
   std::unique_ptr<etna::OneShotCmdMgr> oneShotCommands;
   etna::BlockingTransferHelper transferHelper;
   etna::Sampler defaultSampler;
-  etna::PersistentDescriptorSet shadowmapSet;
+  etna::GpuSharedResource<etna::PersistentDescriptorSet> shadowmapSet;
 
   static constexpr int SPHERE_ROWS = 10;
   static constexpr int SPHERE_COLUMNS = 18;
@@ -90,6 +93,7 @@ private:
     glm::vec4 wCamPos;
     glm::uvec2 resolution;
     float camNear;
+    float camFar;
   };
 
   using Vertex = glm::vec4;

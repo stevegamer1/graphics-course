@@ -7,21 +7,19 @@
 #include <cstdint>
 #include <glm/fwd.hpp>
 #include <span>
+#include <utility>
 #include <vulkan/vulkan_enums.hpp>
 #include <vulkan/vulkan_structs.hpp>
 
 
-SceneUploader::SceneUploader()
+SceneUploader::SceneUploader(const etna::GpuWorkCount& work_count)
 : oneShotCmdMgr{etna::get_context().createOneShotCmdMgr()}
 , transferHelper{etna::BlockingTransferHelper::CreateInfo{ .stagingSize = 1024 }}
+, indirectCommands{work_count, std::in_place_t{}}
 {}
 
 void SceneUploader::updateScene(const SceneManager& scene_manager) {
     pipelines.clear();
-    std::vector<vk::DrawIndexedIndirectCommand> indirectCommandsVector;
-    std::vector<MaterialInfo> materialsVector;
-    std::vector<glm::mat4x4> instanceMatricesVector;
-    std::vector<uint32_t> instancesToCommandsMapCPU;
 
     {
         std::span<const Material> sceneMaterials = scene_manager.getMaterials();
@@ -89,14 +87,17 @@ void SceneUploader::updateScene(const SceneManager& scene_manager) {
     }
 
     size_t desiredIndirectCommandsSize = indirectCommandsVector.size() * sizeof(vk::DrawIndexedIndirectCommand);
-    if (indirectCommands.size != desiredIndirectCommandsSize) {
-        indirectCommands.buffer = etna::get_context().createBuffer(etna::Buffer::CreateInfo{
-            .size = desiredIndirectCommandsSize,
-            .bufferUsage = vk::BufferUsageFlagBits::eIndirectBuffer | vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
-            .memoryUsage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
-            .name = "Indirect command buffer"
+    if (indirectCommands.get().size != desiredIndirectCommandsSize) {
+        indirectCommands.iterate([desiredIndirectCommandsSize](BufferWithSize& buffer){
+            buffer.buffer = etna::get_context().createBuffer(etna::Buffer::CreateInfo{
+                .size = desiredIndirectCommandsSize,
+                .bufferUsage = vk::BufferUsageFlagBits::eIndirectBuffer | vk::BufferUsageFlagBits::eStorageBuffer | vk::BufferUsageFlagBits::eTransferDst,
+                .memoryUsage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+                .name = "Indirect command buffer"
+            });
+            buffer.size = desiredIndirectCommandsSize;
         });
-        indirectCommands.size = desiredIndirectCommandsSize;
+        
     }
 
     size_t desiredMaterialsSize = materialsVector.size() * sizeof(MaterialInfo);
@@ -121,7 +122,11 @@ void SceneUploader::updateScene(const SceneManager& scene_manager) {
         matrices.size = desiredMatricesSize;
     }
 
-    transferHelper.uploadBuffer(*oneShotCmdMgr, indirectCommands.buffer, 0, std::span<const vk::DrawIndexedIndirectCommand>{indirectCommandsVector});
+    // Uploading same value to each member of the GpuSharedResource carousel. Why the GpuSharedResource then?
+    // Because culling or some other operation may modify them dynamically.
+    indirectCommands.iterate([this](BufferWithSize& buffer){
+        transferHelper.uploadBuffer(*oneShotCmdMgr, buffer.buffer, 0, std::span<const vk::DrawIndexedIndirectCommand>{indirectCommandsVector});
+    });
     transferHelper.uploadBuffer(*oneShotCmdMgr, materials.buffer, 0, std::span<const MaterialInfo>{materialsVector});
     transferHelper.uploadBuffer(*oneShotCmdMgr, matrices.buffer, 0, std::span<const glm::mat4x4>{instanceMatricesVector});
 
@@ -144,7 +149,7 @@ const BufferWithSize& SceneUploader::getInstancesToCommandsBuffer() const {
 }
 
 const BufferWithSize& SceneUploader::getIndirectCommandsBuffer() const {
-    return indirectCommands;
+    return indirectCommands.get();
 }
 
 const BufferWithSize& SceneUploader::getMaterialsBuffer() const {
@@ -153,4 +158,20 @@ const BufferWithSize& SceneUploader::getMaterialsBuffer() const {
 
 const BufferWithSize& SceneUploader::getMatricesBuffer() const {
     return matrices;
+}
+
+const std::vector<uint32_t>& SceneUploader::getInstancesToCommandsVector() const {
+    return instancesToCommandsMapCPU;
+}
+
+const std::vector<vk::DrawIndexedIndirectCommand>& SceneUploader::getIndirectCommandsVector() const {
+    return indirectCommandsVector;
+}
+
+const std::vector<SceneUploader::MaterialInfo>& SceneUploader::getMaterialsVector() const {
+    return materialsVector;
+}
+
+const std::vector<glm::mat4x4>& SceneUploader::getMatricesVector() const {
+    return instanceMatricesVector;
 }
