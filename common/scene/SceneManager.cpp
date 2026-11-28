@@ -52,27 +52,34 @@ std::optional<tinygltf::Model> SceneManager::loadModel(std::filesystem::path pat
     spdlog::warn("glTF: {}", warning);
 
   if (
-    !model.extensions.empty() || !model.extensionsRequired.empty() || !model.extensionsUsed.empty()) {
+    !model.extensions.empty() || !model.extensionsRequired.empty() || !model.extensionsUsed.empty())
+  {
     std::stringstream info;
     info << "glTF: No glTF extensions are currently implemented!\n";
 
-    if (!model.extensions.empty()) {
+    if (!model.extensions.empty())
+    {
       info << "Model has these extensions:\n";
-      for (const tinygltf::ExtensionMap::value_type& e : model.extensions) {
+      for (const tinygltf::ExtensionMap::value_type& e : model.extensions)
+      {
         info << e.first << "\n";
       }
     }
 
-    if (!model.extensionsRequired.empty()) {
+    if (!model.extensionsRequired.empty())
+    {
       info << "Model requires these extensions:\n";
-      for (const std::string& e : model.extensionsRequired) {
+      for (const std::string& e : model.extensionsRequired)
+      {
         info << e << "\n";
       }
     }
 
-    if (!model.extensionsUsed.empty()) {
+    if (!model.extensionsUsed.empty())
+    {
       info << "Model uses these extensions:\n";
-      for (const std::string& e : model.extensionsUsed) {
+      for (const std::string& e : model.extensionsUsed)
+      {
         info << e << "\n";
       }
     }
@@ -91,45 +98,49 @@ SceneManager::ProcessedMaterials SceneManager::processMaterials(const tinygltf::
   result.textures.reserve(model.textures.size() + 2);
   const TextureID blankColorTexture = TextureID{static_cast<uint32_t>(model.textures.size())};
   const TextureID blankNormalsTexture = TextureID{static_cast<uint32_t>(model.textures.size() + 1)};
-  for (const tinygltf::Texture& texture : model.textures) {
+  for (const tinygltf::Texture& texture : model.textures)
+  {
     const tinygltf::Image& image = model.images[texture.source];
     ProcessedImage& resultImg = result.textures.emplace_back();
     resultImg.data.resize(image.image.size());
-    for (std::uint32_t i = 0; i < image.image.size(); ++i) {
+    for (std::uint32_t i = 0; i < image.image.size(); ++i)
+    {
       resultImg.data[i] = static_cast<std::byte>(image.image[i]);
     }
-    resultImg.extent = {static_cast<std::uint32_t>(image.width), static_cast<std::uint32_t>(image.height), 1};
+    resultImg.extent = {
+      static_cast<std::uint32_t>(image.width), static_cast<std::uint32_t>(image.height), 1};
     resultImg.name = image.name;
   }
 
   result.textures.emplace_back(
-    "White Image",
-    vk::Extent3D{1, 1, 1},
-    std::vector<std::byte>(4, std::byte{255})
-  );
+    "White Image", vk::Extent3D{1, 1, 1}, std::vector<std::byte>(4, std::byte{255}));
 
-  std::vector<std::byte> verticalNormalsImageData = {std::byte{127}, std::byte{127}, std::byte{255}, std::byte{0}};
+  std::vector<std::byte> verticalNormalsImageData = {
+    std::byte{127}, std::byte{127}, std::byte{255}, std::byte{0}};
   result.textures.emplace_back(
-    "Vertical Normals Image",
-    vk::Extent3D{1, 1, 1},
-    verticalNormalsImageData
-  );
+    "Vertical Normals Image", vk::Extent3D{1, 1, 1}, verticalNormalsImageData);
 
   result.materials.reserve(model.materials.size() + 1);
 
-  for (const tinygltf::Material& material : model.materials) {
+  for (const tinygltf::Material& material : model.materials)
+  {
     std::int32_t baseTexIndex = material.pbrMetallicRoughness.baseColorTexture.index;
     std::int32_t metalRoughTexIndex = material.pbrMetallicRoughness.metallicRoughnessTexture.index;
     std::int32_t normalsTexIndex = material.normalTexture.index;
 
     std::int32_t baseImageIndex = baseTexIndex >= 0 ? model.textures[baseTexIndex].source : -1;
-    std::int32_t metalRoughImageIndex = metalRoughTexIndex >= 0 ? model.textures[metalRoughTexIndex].source : -1;
-    std::int32_t normalsImageIndex = normalsTexIndex >= 0 ? model.textures[normalsTexIndex].source : -1;
+    std::int32_t metalRoughImageIndex =
+      metalRoughTexIndex >= 0 ? model.textures[metalRoughTexIndex].source : -1;
+    std::int32_t normalsImageIndex =
+      normalsTexIndex >= 0 ? model.textures[normalsTexIndex].source : -1;
 
-    TextureID baseTexture = baseImageIndex >= 0 ? static_cast<TextureID>(baseImageIndex) : blankColorTexture;
-    TextureID metallicRoughnessTexture = metalRoughImageIndex >= 0 ? static_cast<TextureID>(metalRoughImageIndex) : blankColorTexture;
-    TextureID normalsTexture = normalsImageIndex >= 0 ? static_cast<TextureID>(normalsImageIndex) : blankNormalsTexture;
-    
+    TextureID baseTexture =
+      baseImageIndex >= 0 ? static_cast<TextureID>(baseImageIndex) : blankColorTexture;
+    TextureID metallicRoughnessTexture =
+      metalRoughImageIndex >= 0 ? static_cast<TextureID>(metalRoughImageIndex) : blankColorTexture;
+    TextureID normalsTexture =
+      normalsImageIndex >= 0 ? static_cast<TextureID>(normalsImageIndex) : blankNormalsTexture;
+
     std::vector<double> baseColorFactor = material.pbrMetallicRoughness.baseColorFactor;
     double metallicFactor = material.pbrMetallicRoughness.metallicFactor;
     double roughnessFactor = material.pbrMetallicRoughness.roughnessFactor;
@@ -137,31 +148,14 @@ SceneManager::ProcessedMaterials SceneManager::processMaterials(const tinygltf::
     glm::vec3 metallicRoughnessMultiplier(1.0f, roughnessFactor, metallicFactor);
 
     result.materials.push_back(Material{
-      .textures = {
-        baseTexture,
-        metallicRoughnessTexture,
-        normalsTexture
-      },
+      .textures = {baseTexture, metallicRoughnessTexture, normalsTexture},
       .texturesScalarMultipliers = {
-        baseColorMultiplier,
-        metallicRoughnessMultiplier,
-        glm::vec3(1.0f)
-      }
-    });
+        baseColorMultiplier, metallicRoughnessMultiplier, glm::vec3(1.0f)}});
   }
 
   result.materials.push_back(Material{
-    .textures = {
-      blankColorTexture,
-      blankColorTexture,
-      blankNormalsTexture
-    },
-    .texturesScalarMultipliers = {
-      glm::vec3(1.0f),
-      glm::vec3(1.0f, 1.0f, 0.0f),
-      glm::vec3(1.0f)
-    }
-  });
+    .textures = {blankColorTexture, blankColorTexture, blankNormalsTexture},
+    .texturesScalarMultipliers = {glm::vec3(1.0f), glm::vec3(1.0f, 1.0f, 0.0f), glm::vec3(1.0f)}});
 
   return result;
 }
@@ -351,8 +345,9 @@ SceneManager::ProcessedMeshes SceneManager::processMeshes(const tinygltf::Model&
         .vertexOffset = static_cast<std::uint32_t>(result.vertices.size()),
         .indexOffset = static_cast<std::uint32_t>(result.indices.size()),
         .indexCount = static_cast<std::uint32_t>(accessors[0]->count),
-        .material = MaterialID{prim.material != -1 ? static_cast<uint32_t>(prim.material) : static_cast<uint32_t>(materials.size() - 1)}
-      });
+        .material = MaterialID{
+          prim.material != -1 ? static_cast<uint32_t>(prim.material)
+                              : static_cast<uint32_t>(materials.size() - 1)}});
 
       const std::size_t vertexCount = accessors[1]->count;
 
@@ -465,18 +460,22 @@ SceneManager::ProcessedMeshes SceneManager::processMeshes(const tinygltf::Model&
 }
 
 void SceneManager::uploadData(
-  std::span<const Vertex> vertices, std::span<const std::uint32_t> indices, std::span<ProcessedImage> processed_textures)
+  std::span<const Vertex> vertices,
+  std::span<const std::uint32_t> indices,
+  std::span<ProcessedImage> processed_textures)
 {
   unifiedVbuf = etna::get_context().createBuffer(etna::Buffer::CreateInfo{
     .size = vertices.size_bytes(),
-    .bufferUsage = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
+    .bufferUsage = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eVertexBuffer |
+      vk::BufferUsageFlagBits::eStorageBuffer,
     .memoryUsage = VMA_MEMORY_USAGE_GPU_ONLY,
     .name = "unifiedVbuf",
   });
 
   unifiedIbuf = etna::get_context().createBuffer(etna::Buffer::CreateInfo{
     .size = indices.size_bytes(),
-    .bufferUsage = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eStorageBuffer,
+    .bufferUsage = vk::BufferUsageFlagBits::eTransferDst | vk::BufferUsageFlagBits::eIndexBuffer |
+      vk::BufferUsageFlagBits::eStorageBuffer,
     .memoryUsage = VMA_MEMORY_USAGE_GPU_ONLY,
     .name = "unifiedIbuf",
   });
@@ -485,16 +484,14 @@ void SceneManager::uploadData(
   transferHelper.uploadBuffer<std::uint32_t>(*oneShotCommands, unifiedIbuf, 0, indices);
 
   images.reserve(processed_textures.size());
-  for (uint32_t i = 0; i < processed_textures.size(); ++i) {
+  for (uint32_t i = 0; i < processed_textures.size(); ++i)
+  {
     images.push_back(etna::get_context().createImage(etna::Image::CreateInfo{
       .extent = processed_textures[i].extent,
       .name = processed_textures[i].name,
       // TODO: format depends on the type of texture
       .format = vk::Format::eR8G8B8A8Unorm,
-      .imageUsage =
-        vk::ImageUsageFlagBits::eSampled |
-        vk::ImageUsageFlagBits::eTransferDst
-    }));
+      .imageUsage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst}));
 
     transferHelper.uploadImage(*oneShotCommands, images.back(), 0, 0, processed_textures[i].data);
   }

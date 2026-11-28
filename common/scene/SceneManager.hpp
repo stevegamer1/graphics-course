@@ -11,14 +11,22 @@
 #include <vulkan/vulkan_structs.hpp>
 
 
-enum class PipelineType {
+enum class PipelineType
+{
   PBR
 };
 
-enum class TextureID : uint32_t { Invalid = ~uint32_t{0} };
-enum class MaterialID : uint32_t { Invalid = ~uint32_t{0} };
+enum class TextureID : uint32_t
+{
+  Invalid = ~uint32_t{0}
+};
+enum class MaterialID : uint32_t
+{
+  Invalid = ~uint32_t{0}
+};
 
-struct Material {
+struct Material
+{
   PipelineType pipeline = PipelineType::PBR;
   std::vector<TextureID> textures;
   std::vector<glm::vec3> texturesScalarMultipliers;
@@ -86,12 +94,14 @@ public:
 private:
   std::optional<tinygltf::Model> loadModel(std::filesystem::path path);
 
-  struct ProcessedImage {
+  struct ProcessedImage
+  {
     std::string_view name;
     vk::Extent3D extent;
     std::vector<std::byte> data;
   };
-  struct ProcessedMaterials {
+  struct ProcessedMaterials
+  {
     std::vector<ProcessedImage> textures;
     std::vector<Material> materials;
   };
@@ -112,7 +122,10 @@ private:
     std::vector<Mesh> meshes;
   };
   ProcessedMeshes processMeshes(const tinygltf::Model& model) const;
-  void uploadData(std::span<const Vertex> vertices, std::span<const std::uint32_t>, std::span<ProcessedImage> processed_textures);
+  void uploadData(
+    std::span<const Vertex> vertices,
+    std::span<const std::uint32_t>,
+    std::span<ProcessedImage> processed_textures);
 
 private:
   tinygltf::TinyGLTF loader;
