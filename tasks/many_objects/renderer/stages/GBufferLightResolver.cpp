@@ -67,7 +67,10 @@ GBufferLightResolver::GBufferLightResolver(const etna::GpuWorkCount& work_count)
 
   
 
-  defaultSampler = etna::Sampler(etna::Sampler::CreateInfo{.name = "default_sampler"});
+  sampler = etna::Sampler(etna::Sampler::CreateInfo{
+    .filter = vk::Filter::eNearest,
+    .name = "gbuffer_resolver_non_interpolating_sampler"
+  });
 }
 
 GBufferLightResolver::Light::Light(glm::vec3 pos, float intensity, glm::vec3 color, bool casts_shadows, LightType type)
@@ -174,7 +177,7 @@ void GBufferLightResolver::createShadowmapsDescriptorSet(etna::GpuSharedResource
   iterate_together(lights_shadowmaps, shadowmapSet, [&programInfo, this](std::vector<etna::Image>& shadowmaps, etna::PersistentDescriptorSet& set){
     std::vector<etna::Binding> shadowMapBindings;
     for (uint32_t i = 0; i < shadowmaps.size(); ++i) {
-      shadowMapBindings.push_back(etna::Binding{0, shadowmaps[i].genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal), i});
+      shadowMapBindings.push_back(etna::Binding{0, shadowmaps[i].genBinding(sampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal), i});
     }
     set = etna::create_persistent_descriptor_set(programInfo.getDescriptorLayoutId(1), shadowMapBindings);
   });
@@ -286,10 +289,10 @@ void GBufferLightResolver::run(
         cmd_buf,
         {
           etna::Binding{0, lights.genBinding()},
-          etna::Binding{1, albedo_image.genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
-          etna::Binding{2, metallic_roughness_image.genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
-          etna::Binding{3, normals_image.genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
-          etna::Binding{4, depth_image.genBinding(defaultSampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
+          etna::Binding{1, albedo_image.genBinding(sampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
+          etna::Binding{2, metallic_roughness_image.genBinding(sampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
+          etna::Binding{3, normals_image.genBinding(sampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
+          etna::Binding{4, depth_image.genBinding(sampler.get(), vk::ImageLayout::eShaderReadOnlyOptimal)},
           etna::Binding{5, shadow_lights_viewproj_matrices.genBinding()},
           etna::Binding{6, shadowmap_indices.genBinding()},
         });

@@ -1,4 +1,5 @@
 #include "csm_thresholds.h"
+#include "csm_resolution.h"
 #include "ShadowMapRenderer.hpp"
 #include "BufferWithSize.hpp"
 #include "GBufferLightResolver.hpp"
@@ -92,7 +93,7 @@ glm::mat4x4 ShadowMapRenderer::createViewProjMatrix(
   const std::array<glm::vec4, 8>& camera_subfrustum_corners
 ) {
   ETNA_VERIFYF(light.getType() == GBufferLightResolver::Light::LightType::Directional, "Sorry, no shadows for non-directional lights");
-  glm::vec3 up = light.posAndIntensity.y < light.posAndIntensity.x ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+  glm::vec3 up = abs(light.posAndIntensity.y) <= abs(light.posAndIntensity.x) ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
   glm::mat4x4 viewMatrix = glm::lookAtRH(glm::vec3(light.posAndIntensity), glm::vec3(0.0f), up);
   glm::vec4 min = glm::vec4(std::numeric_limits<float>::infinity());
   glm::vec4 max = glm::vec4(-std::numeric_limits<float>::infinity());
@@ -102,18 +103,21 @@ glm::mat4x4 ShadowMapRenderer::createViewProjMatrix(
     min = glm::min(min, corner);
     max = glm::max(max, corner);
   }
-  glm::vec3 newCenter = (min + max) * 0.5f;
-  min -= glm::vec4(newCenter, 0.0f);
-  max -= glm::vec4(newCenter, 0.0f);
-  viewMatrix = glm::translate(glm::identity<glm::mat4x4>(), -newCenter) * viewMatrix;
   
-  glm::mat4x4 projMatrix = glm::orthoRH_ZO(min.x, max.x, min.y, max.y, min.z * Z_MULT, max.z);
+  glm::mat4x4 projMatrix = glm::orthoRH_ZO(min.x, max.x, min.y, max.y, -max.z, -min.z);
+
+  // Accepting points in a RH system, with +Y being up, projMatrix outputs them in a LH coordinate system, with +Y still up.
+  // We need to go back to RH system and make +Y down, so that Vulkan's rasterizer doesn't rotate our picture incorrectly.
+  // We can achieve both simultaneously by flipping the Y coordinate:
+  for (int col = 0; col < 4; ++col) {
+    projMatrix[col][1] *= -1.0f;
+  }
 
   #ifndef NDEBUG
   for (int i = 0; i < 8; ++i) {
     glm::vec4 transformedCorner(projMatrix * viewMatrix * camera_subfrustum_corners[i]);
     transformedCorner /= transformedCorner.w;
-    assert(transformedCorner.x >= -1.01f && transformedCorner.y >= -1.01f && transformedCorner.z >= -1.01f);
+    assert(transformedCorner.x >= -1.01f && transformedCorner.y >= -1.01f && transformedCorner.z >= -0.01f);
     assert(transformedCorner.x <= 1.01f && transformedCorner.y <= 1.01f && transformedCorner.z <= 1.01f);
   }
   #endif
@@ -143,7 +147,7 @@ std::vector<etna::Image> ShadowMapRenderer::createCascades(uint32_t lights_count
   for (uint32_t l = 0; l < lights_count; ++l) {
     for (uint32_t i = 0; i < IMAGES_IN_CASCADE; ++i) {
       result.push_back(etna::get_context().createImage(etna::Image::CreateInfo{
-        .extent = vk::Extent3D{RESOLUTION.x, RESOLUTION.y, 1},
+        .extent = vk::Extent3D{SHADOWMAP_RESOLUTION.x, SHADOWMAP_RESOLUTION.y, 1},
         .name = std::format("Image number {} of a shadowmap cascade", i),
         .format = ShadowMapRenderer::DEPTH_FORMAT,
         .imageUsage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eDepthStencilAttachment
@@ -228,7 +232,7 @@ void ShadowMapRenderer::run(
 
     etna::RenderTargetState renderTargets(
       cmd_buf,
-      {{0, 0}, {RESOLUTION.x, RESOLUTION.y}},
+      {{0, 0}, {SHADOWMAP_RESOLUTION.x, SHADOWMAP_RESOLUTION.y}},
       {},
       {.image = shadowmaps_target.get(), .view = shadowmaps_target.getView(etna::Image::ViewParams{})});
 
@@ -258,7 +262,7 @@ void ShadowMapRenderer::run(
       .projViewIndexInBuffer = light_view_proj_matrix_index
     };
     cmd_buf.pushConstants<PushConstants>(
-      pipeline.getVkPipelineLayout(), vk::ShaderStageFlagBits::eVertex, 0, {pushConst});
+      pipeline.getVkPipelineLayout(), vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 0, {pushConst});
 
     cmd_buf.drawIndexedIndirect(scene_indirect_draw_commands, vk::DeviceSize{0}, relem_count, sizeof(vk::DrawIndexedIndirectCommand));
 }

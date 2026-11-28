@@ -81,7 +81,7 @@ public:
 private:
   std::unique_ptr<etna::OneShotCmdMgr> oneShotCommands;
   etna::BlockingTransferHelper transferHelper;
-  etna::Sampler defaultSampler;
+  etna::Sampler sampler;
   etna::GpuSharedResource<etna::PersistentDescriptorSet> shadowmapSet;
 
   static constexpr int SPHERE_ROWS = 10;

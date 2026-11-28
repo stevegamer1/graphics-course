@@ -4,6 +4,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #include "csm_thresholds.h"
+#include "csm_resolution.h"
 
 // #define DEBUG_SHOW_CASCADE_COLOR  // Uncomment to see cascade levels colored differently.
 
@@ -152,19 +153,28 @@ int getShadowmapIndex(float depth, float camNear, float camFar) {
   return shadowMapIndices.firstMapIndex[vOut.instanceIndex] + int(IMAGES_IN_CASCADE) - 1;
 }
 
-bool isFragmentInShadow(vec3 wFragPos, float depth, float camNear, float camFar) {
+float getFragmentShadowedness(vec3 wFragPos, float depth, float camNear, float camFar) {
   int shadowMapIndex = getShadowmapIndex(depth, camNear, camFar);
   if (shadowMapIndex < 0) {
-    return false;
+    return 0.0f;
   }
   uint lightMatrixIndex = shadowMapIndex;
 
   vec4 lFragPos = mLightViewProj.mats[lightMatrixIndex] * vec4(wFragPos, 1.0f);
   lFragPos /= lFragPos.w;
-  vec2 lFragUV = lFragPos.xy * 0.5f + vec2(0.5f);
-  bool inBounds = lFragUV.x >= 0.0f && lFragUV.x <= 1.0f
-                && lFragUV.y >= 0.0f && lFragUV.y <= 1.0f;
-  return inBounds && (texture(shadowMap[shadowMapIndex], lFragUV).r < lFragPos.z);
+  const vec2 lFragUV = lFragPos.xy * 0.5f + vec2(0.5f);
+  
+  float result = 0.0f;
+  const int rangeRadius = 3;
+  for (int x = -rangeRadius; x <= rangeRadius; x += 1) {
+    for (int y = -rangeRadius; y <= rangeRadius; y += 1) {
+      const vec2 uv = lFragUV + vec2(x, y) * 0.5f / vec2(SHADOWMAP_RESOLUTION);
+      result += step(texture(shadowMap[shadowMapIndex], uv).r, lFragPos.z);
+    }
+  }
+  result /= float((2*rangeRadius+1)*(2*rangeRadius+1));
+
+  return result;
 }
 
 void main()
@@ -192,9 +202,7 @@ void main()
 
   vec3 reflectedLight;
 
-  if (castsShadows && isFragmentInShadow(wFragPos, depth, params.camNear, params.camFar)) {
-    reflectedLight = vec3(0);
-  } else if (lightType == LIGHT_TYPE_POINT) {
+  if (lightType == LIGHT_TYPE_POINT) {
     const vec3 lightVector = wLightPos - wFragPos;
     const float lightDistance = length(lightVector);
     const float fadeFactor = 1.0f / (lightDistance * lightDistance);
@@ -228,6 +236,10 @@ void main()
     );
   } else if (lightType == LIGHT_TYPE_AMBIENT) {
     reflectedLight = albedo * lightIntensity * lightColor;
+  }
+
+  if (castsShadows) {
+    reflectedLight *= 1.0f - getFragmentShadowedness(wFragPos, depth, params.camNear, params.camFar);
   }
 
   #ifdef DEBUG_SHOW_CASCADE_COLOR

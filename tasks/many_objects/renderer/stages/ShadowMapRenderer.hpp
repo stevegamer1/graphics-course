@@ -23,7 +23,6 @@ public:
 
   void createPipeline();
 
-  static constexpr glm::uvec2 RESOLUTION{1024, 1024};  // approximately full hd screen
   static constexpr uint32_t IMAGES_IN_CASCADE = 3;
   static constexpr vk::Format DEPTH_FORMAT = vk::Format::eD32Sfloat;
 
@@ -53,9 +52,6 @@ public:
   );
 
 private:
-  // TODO: replace zMult with "pancaking" technique.
-  static constexpr float Z_MULT = 3.0f;  // Extension of light's frustum for invisible geometry to cast shadows.
-
   static float distanceToDepth(float dist, float cam_near, float cam_far);
 
 public:
