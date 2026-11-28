@@ -27,11 +27,10 @@ void Renderer::initVulkan(std::span<const char*> instance_extensions)
   deviceExtensions.push_back(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME);
 
 
-  auto featuresDynamicRenderingLocalRead = vk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR {
-    .dynamicRenderingLocalRead = vk::True
-  };
+  auto featuresDynamicRenderingLocalRead =
+    vk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR{.dynamicRenderingLocalRead = vk::True};
 
-  auto features12 = vk::PhysicalDeviceVulkan12Features {
+  auto features12 = vk::PhysicalDeviceVulkan12Features{
     .pNext = &featuresDynamicRenderingLocalRead,
     .drawIndirectCount = vk::True,
     .shaderSampledImageArrayNonUniformIndexing = vk::True,
@@ -45,14 +44,13 @@ void Renderer::initVulkan(std::span<const char*> instance_extensions)
     .applicationVersion = VK_MAKE_VERSION(0, 1, 0),
     .instanceExtensions = instanceExtensions,
     .deviceExtensions = deviceExtensions,
-    .features = vk::PhysicalDeviceFeatures2{
-      .pNext = &features12,
-      .features = {
-        .independentBlend = vk::True,
-        .multiDrawIndirect = vk::True,
-        .shaderSampledImageArrayDynamicIndexing = vk::True
-      }
-    },
+    .features =
+      vk::PhysicalDeviceFeatures2{
+        .pNext = &features12,
+        .features =
+          {.independentBlend = vk::True,
+           .multiDrawIndirect = vk::True,
+           .shaderSampledImageArrayDynamicIndexing = vk::True}},
     .physicalDeviceIndexOverride = {},
     .numFramesInFlight = 2,
   });

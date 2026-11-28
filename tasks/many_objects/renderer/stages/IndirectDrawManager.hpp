@@ -23,7 +23,8 @@ public:
 
   void loadShader();
 
-  void createPipeline(vk::Format swapchain_format, etna::VertexByteStreamFormatDescription vertex_format_description);
+  void createPipeline(
+    vk::Format swapchain_format, etna::VertexByteStreamFormatDescription vertex_format_description);
 
   void createDepthImage(glm::uvec2 resolution);
 

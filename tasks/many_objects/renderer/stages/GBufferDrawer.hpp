@@ -25,7 +25,10 @@ public:
   void loadShader();
 
   void createPipeline(
-    vk::Format albedo_format, vk::Format metal_rough_format, vk::Format normal_format, vk::Format depth_format,
+    vk::Format albedo_format,
+    vk::Format metal_rough_format,
+    vk::Format normal_format,
+    vk::Format depth_format,
     etna::VertexByteStreamFormatDescription vertex_format_description);
 
   // Call every time textures change.
@@ -56,8 +59,7 @@ public:
     glm::uvec2 resolution,
     uint32_t first_relem,
     uint32_t relems_count,
-    glm::mat4 proj_view
-  );
+    glm::mat4 proj_view);
 
 private:
   struct PushConstants
@@ -65,20 +67,23 @@ private:
     glm::mat4x4 projView;
   };
 
-  const vk::PipelineColorBlendAttachmentState albedoAttachmentState = vk::PipelineColorBlendAttachmentState{
-    .blendEnable = vk::False,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-      vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
-  };
-  const vk::PipelineColorBlendAttachmentState metallicRoughnessAttachmentState = vk::PipelineColorBlendAttachmentState{
-    .blendEnable = vk::False,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-      vk::ColorComponentFlagBits::eB,
-  };
-  const vk::PipelineColorBlendAttachmentState normalsAttachmentState = vk::PipelineColorBlendAttachmentState{
-    .blendEnable = vk::False,
-    .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG,
-  };
+  const vk::PipelineColorBlendAttachmentState albedoAttachmentState =
+    vk::PipelineColorBlendAttachmentState{
+      .blendEnable = vk::False,
+      .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
+    };
+  const vk::PipelineColorBlendAttachmentState metallicRoughnessAttachmentState =
+    vk::PipelineColorBlendAttachmentState{
+      .blendEnable = vk::False,
+      .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+        vk::ColorComponentFlagBits::eB,
+    };
+  const vk::PipelineColorBlendAttachmentState normalsAttachmentState =
+    vk::PipelineColorBlendAttachmentState{
+      .blendEnable = vk::False,
+      .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG,
+    };
 
   etna::GraphicsPipeline pipeline;
   etna::Sampler defaultSampler;

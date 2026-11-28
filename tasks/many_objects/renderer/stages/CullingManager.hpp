@@ -23,7 +23,8 @@ public:
 
   void createPipeline();
 
-  struct Frustum {
+  struct Frustum
+  {
     glm::vec4 near;
     glm::vec4 far;
     glm::vec4 left;

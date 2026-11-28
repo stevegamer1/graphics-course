@@ -28,13 +28,15 @@ public:
 
   static glm::mat4x4 createViewProjMatrix(
     const GBufferLightResolver::Light& light,
-    const std::array<glm::vec4, 8>& camera_subfrustum_corners
-  );
+    const std::array<glm::vec4, 8>& camera_subfrustum_corners);
 
   std::vector<etna::Image> createCascades(uint32_t lights_count);
-  std::vector<BufferWithSize> createIndirectCommands(uint32_t lights_count, std::span<const vk::DrawIndexedIndirectCommand> single_shadowmap_commands);
-  std::vector<BufferWithSize> createDrawParamsIndices(uint32_t lights_count, size_t instance_to_draw_params_map_count);
-  
+  std::vector<BufferWithSize> createIndirectCommands(
+    uint32_t lights_count,
+    std::span<const vk::DrawIndexedIndirectCommand> single_shadowmap_commands);
+  std::vector<BufferWithSize> createDrawParamsIndices(
+    uint32_t lights_count, size_t instance_to_draw_params_map_count);
+
   void run(
     vk::CommandBuffer cmd_buf,
 
@@ -48,14 +50,14 @@ public:
     const etna::Buffer& transform_matrices,
     const etna::Buffer& transform_matrices_indices,
     vk::Buffer scene_indirect_draw_commands,
-    uint32_t relem_count
-  );
+    uint32_t relem_count);
 
 private:
   static float distanceToDepth(float dist, float cam_near, float cam_far);
 
 public:
-  struct DepthThresholdsPair {
+  struct DepthThresholdsPair
+  {
     float minShadowMapDepth;
     float maxShadowMapDepth;
   };

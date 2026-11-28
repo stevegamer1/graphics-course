@@ -46,21 +46,26 @@ public:
     vk::CommandBuffer cmd_buf, vk::Image target_image, vk::ImageView target_image_view);
 
 private:
-  void clearAttachments(
-    vk::CommandBuffer cmd_buf);
+  void clearAttachments(vk::CommandBuffer cmd_buf);
 
   void generateGBuffer(
-    vk::CommandBuffer cmd_buf, uint32_t first_command, uint32_t command_count, const glm::mat4x4& glob_tm);
+    vk::CommandBuffer cmd_buf,
+    uint32_t first_command,
+    uint32_t command_count,
+    const glm::mat4x4& glob_tm);
 
-  void cullMeshes(
-    vk::CommandBuffer cmd_buf, const Camera& camera);
+  void cullMeshes(vk::CommandBuffer cmd_buf, const Camera& camera);
 
   void resolveGBufferWithLights(
-    vk::CommandBuffer cmd_buf, const glm::mat4x4& glob_tm, vk::Image target_image, vk::ImageView target_image_view);
+    vk::CommandBuffer cmd_buf,
+    const glm::mat4x4& glob_tm,
+    vk::Image target_image,
+    vk::ImageView target_image_view);
 
   void recreateAndUploadBuffersIfNecessary();
 
-  struct AABB {
+  struct AABB
+  {
     glm::vec4 min;
     glm::vec4 max;
   };
@@ -86,16 +91,16 @@ private:
   BufferWithSize aabbBuffer;
 
   etna::GpuSharedResource<etna::Image> albedoImage;
-  glm::uvec2 albedoImageResolution {};
+  glm::uvec2 albedoImageResolution{};
   static const vk::Format ALBEDO_FORMAT = vk::Format::eR8G8B8A8Srgb;
   etna::GpuSharedResource<etna::Image> metallicRoughnessImage;
-  glm::uvec2 metallicRoughnessImageResolution {};
+  glm::uvec2 metallicRoughnessImageResolution{};
   static const vk::Format METAL_ROUGH_FORMAT = vk::Format::eR8G8B8A8Srgb;
   etna::GpuSharedResource<etna::Image> normalsImage;
-  glm::uvec2 normalsImageResolution {};
+  glm::uvec2 normalsImageResolution{};
   static const vk::Format NORMAL_FORMAT = vk::Format::eR8G8Snorm;
   etna::GpuSharedResource<etna::Image> depthImage;
-  glm::uvec2 depthImageResolution {};
+  glm::uvec2 depthImageResolution{};
   static const vk::Format DEPTH_FORMAT = vk::Format::eD32Sfloat;
 
   glm::mat4x4 worldViewProj;
@@ -103,7 +108,7 @@ private:
 
   etna::GpuSharedResource<std::vector<etna::Image>> shadowmaps;
   etna::GpuSharedResource<etna::Buffer> lightsProjViewMatrices;
-  std::unique_ptr<etna::Buffer>  shadowMapsIndices;
+  std::unique_ptr<etna::Buffer> shadowMapsIndices;
 
   SceneUploader sceneUploader;
   CullingManager culler;
@@ -122,21 +127,17 @@ private:
       1.0f,
       glm::vec3(1.0f, 0.0f, 0.0f),
       false,
-      GBufferLightResolver::Light::LightType::Point
-    ),
+      GBufferLightResolver::Light::LightType::Point),
     GBufferLightResolver::Light(
       glm::vec3(1.0f, 1.0f, 1.0f),
       5.0f,
       glm::vec3(1.0f, 1.0f, 1.0f),
       true,
-      GBufferLightResolver::Light::LightType::Directional
-    ),
+      GBufferLightResolver::Light::LightType::Directional),
     GBufferLightResolver::Light(
       glm::vec3(0.0f, 0.0f, 0.0f),
       0.1f,
       glm::vec3(1.0f, 1.0f, 1.0f),
       false,
-      GBufferLightResolver::Light::LightType::Ambient
-    )
-  };
+      GBufferLightResolver::Light::LightType::Ambient)};
 };

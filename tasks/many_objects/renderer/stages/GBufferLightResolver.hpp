@@ -26,8 +26,10 @@ public:
   GBufferLightResolver& operator=(const GBufferLightResolver&) = delete;
   GBufferLightResolver& operator=(GBufferLightResolver&&) = delete;
 
-  struct Light {
-    enum class LightType : uint8_t {
+  struct Light
+  {
+    enum class LightType : uint8_t
+    {
       Point = 0,
       Directional = 1,
       Ambient = 2
@@ -48,10 +50,10 @@ public:
 
   void loadShader();
 
-  void createPipeline(
-    vk::Format output_color_format);
+  void createPipeline(vk::Format output_color_format);
 
-  void createShadowmapsDescriptorSet(etna::GpuSharedResource<std::vector<etna::Image>>& lights_shadowmaps);
+  void createShadowmapsDescriptorSet(
+    etna::GpuSharedResource<std::vector<etna::Image>>& lights_shadowmaps);
 
   void allocateAndFillResources();
 
@@ -75,8 +77,7 @@ public:
     glm::mat4 proj_view,
     glm::vec3 cam_pos,
     float cam_near,
-    float cam_far
-  );
+    float cam_far);
 
 private:
   std::unique_ptr<etna::OneShotCmdMgr> oneShotCommands;

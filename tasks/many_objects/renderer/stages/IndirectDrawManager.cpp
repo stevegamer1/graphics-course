@@ -70,14 +70,10 @@ void IndirectDrawManager::run(
   uint32_t relems_count,
   glm::mat4 proj_view)
 {
-  vk::PipelineStageFlags2 pipelineStage =
-      vk::PipelineStageFlagBits2::eVertexShader |
-      vk::PipelineStageFlagBits2::eFragmentShader |
-      vk::PipelineStageFlagBits2::eDrawIndirect;
-  vk::AccessFlags2 access =
-      vk::AccessFlagBits2::eUniformRead |
-      vk::AccessFlagBits2::eShaderStorageRead |
-      vk::AccessFlagBits2::eIndirectCommandRead;
+  vk::PipelineStageFlags2 pipelineStage = vk::PipelineStageFlagBits2::eVertexShader |
+    vk::PipelineStageFlagBits2::eFragmentShader | vk::PipelineStageFlagBits2::eDrawIndirect;
+  vk::AccessFlags2 access = vk::AccessFlagBits2::eUniformRead |
+    vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eIndirectCommandRead;
 
   etna::set_state(cmd_buf, draw_params.get(), pipelineStage, access);
   etna::set_state(cmd_buf, draw_params_indices.get(), pipelineStage, access);
